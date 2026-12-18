@@ -296,19 +296,18 @@ elif st.session_state.pagina_atual == "OOT":
 
         if caminho_b and caminho_r:
             return (
-                ImageFont.truetype(caminho_b, 56),  # título
-                ImageFont.truetype(caminho_r, 32),  # subtítulo
-                ImageFont.truetype(caminho_b, 28),  # KPI título
-                ImageFont.truetype(caminho_b, 58),  # KPI valor
-                ImageFont.truetype(caminho_b, 32),  # header tabela
-                ImageFont.truetype(caminho_r, 32),  # célula tabela
-                ImageFont.truetype(caminho_b, 32),  # negrito tabela
+                ImageFont.truetype(caminho_b, 56),
+                ImageFont.truetype(caminho_r, 32),
+                ImageFont.truetype(caminho_b, 28),
+                ImageFont.truetype(caminho_b, 58),
+                ImageFont.truetype(caminho_b, 32),
+                ImageFont.truetype(caminho_r, 32),
+                ImageFont.truetype(caminho_b, 32),
             )
         padrao = ImageFont.load_default()
         return (padrao, padrao, padrao, padrao, padrao, padrao, padrao)
 
     def _encaixar_imagem_na_caixa(img, larg_max, alt_max, fundo=(0, 0, 0)):
-        """Redimensiona mantendo proporção e centraliza dentro de uma caixa."""
         caixa = Image.new("RGB", (larg_max, alt_max), color=fundo)
         escala = min(larg_max / max(1, img.width), alt_max / max(1, img.height))
         novo_w = max(1, int(img.width * escala))
@@ -320,7 +319,6 @@ elif st.session_state.pagina_atual == "OOT":
         return caixa
 
     def _desenhar_grafico_oot_pil(df_ondas_plot, largura, altura, fontes):
-        """Desenha o gráfico de OOT por Ciclo/Onda com PIL caso Kaleido não esteja disponível."""
         img = Image.new("RGB", (largura, altura), color=(0, 0, 0))
         draw = ImageDraw.Draw(img)
         _, _, _, _, f_hdr, f_cel, f_bold = fontes
@@ -373,7 +371,6 @@ elif st.session_state.pagina_atual == "OOT":
         return img
 
     def _desenhar_grafico_rotas_pil(df_ciclos_plot, medias_map, largura, altura, fontes):
-        """Desenha o gráfico de Rotas e Pacotes por Ciclo com PIL caso Kaleido não esteja disponível."""
         img = Image.new("RGB", (largura, altura), color=(0, 0, 0))
         draw = ImageDraw.Draw(img)
         _, _, _, _, f_hdr, f_cel, f_bold = fontes
@@ -460,7 +457,6 @@ elif st.session_state.pagina_atual == "OOT":
         fig_oot,
         fig_rotas,
     ):
-        """Gera uma imagem JPG em formato A4 (2480x3508) reunindo resumo, tabela e gráficos."""
         margem = 70
         larg_util = A4_LARGURA - 2 * margem
         altura_cabecalho = 210
@@ -616,3 +612,333 @@ elif st.session_state.pagina_atual == "OOT":
         buffer = io.BytesIO()
         canvas.save(buffer, format="JPEG", quality=98, subsampling=0, dpi=(300, 300))
         return buffer.getvalue()
+
+    if "oot_dados" not in st.session_state:
+        st.session_state.oot_dados = {
+            "CICLO CPM": {
+                "Pacotes": 10898,
+                "Rotas": 52,
+                "Ondas": {"1ª onda": 96.2, "2ª onda": 96.2},
+            },
+            "CICLO AM": {
+                "Pacotes": 17584,
+                "Rotas": 100,
+                "Ondas": {
+                    "1ª onda": 92.3,
+                    "2ª onda": 92.3,
+                    "3ª onda": 92.3,
+                    "4ª onda": 92.3,
+                    "5ª onda": 84.6,
+                    "6ª onda": 71.4,
+                },
+            },
+            "CICLO PM": {
+                "Pacotes": 13523,
+                "Rotas": 146,
+                "Ondas": {
+                    "1ª onda": 97.2,
+                    "2ª onda": 68.4,
+                    "3ª onda": 91.7,
+                    "4ª onda": 100.0,
+                },
+            },
+            "CICLO SD": {
+                "Pacotes": 1346,
+                "Rotas": 33,
+                "Ondas": {"1ª onda": 97.0},
+            },
+            "CICLO EXTRA": {
+                "Pacotes": 0,
+                "Rotas": 0,
+                "Ondas": {},
+            },
+            "CICLO SDE": {
+                "Pacotes": 243,
+                "Rotas": 13,
+                "Ondas": {"1ª onda": 92.3},
+            },
+        }
+
+    with st.expander("📝 Preencher / Alterar Dados por Ciclo e Onda", expanded=True):
+        for ciclo, info in st.session_state.oot_dados.items():
+            st.markdown(f"### {ciclo}")
+            c_pac, c_rot = st.columns(2)
+
+            with c_pac:
+                info["Pacotes"] = st.number_input(
+                    "Pacotes",
+                    min_value=0,
+                    value=int(info["Pacotes"]),
+                    step=1,
+                    key=f"pac_{ciclo}",
+                )
+            with c_rot:
+                info["Rotas"] = st.number_input(
+                    "Rotas",
+                    min_value=0,
+                    value=int(info["Rotas"]),
+                    step=1,
+                    key=f"rot_{ciclo}",
+                )
+
+            st.markdown("**Performance OOT:**")
+            ondas_dict = info["Ondas"]
+            if ondas_dict:
+                cols_ondas = st.columns(min(4, len(ondas_dict)))
+                for idx_onda, (nome_onda, valor_oot) in enumerate(ondas_dict.items()):
+                    with cols_ondas[idx_onda % len(cols_ondas)]:
+                        ondas_dict[nome_onda] = st.number_input(
+                            f"{nome_onda}:",
+                            min_value=0.0,
+                            max_value=100.0,
+                            value=float(valor_oot),
+                            step=0.1,
+                            format="%.1f",
+                            key=f"oot_{ciclo}_{nome_onda}",
+                        )
+            else:
+                st.caption("Nenhuma onda configurada neste ciclo.")
+
+            c_add, c_rem = st.columns(2)
+            with c_add:
+                if st.button(f"➕ Adicionar onda em {ciclo}", key=f"add_{ciclo}"):
+                    prox_num = len(ondas_dict) + 1
+                    novo_nome = f"{prox_num}ª onda"
+                    while novo_nome in ondas_dict:
+                        prox_num += 1
+                        novo_nome = f"{prox_num}ª onda"
+                    ondas_dict[novo_nome] = 90.0
+                    st.rerun()
+
+            with c_rem:
+                if ondas_dict and st.button(
+                    f"➖ Remover última onda de {ciclo}", key=f"rem_{ciclo}"
+                ):
+                    ultima_chave = list(ondas_dict.keys())[-1]
+                    del ondas_dict[ultima_chave]
+                    st.rerun()
+
+            st.divider()
+
+    linhas_ciclos = []
+    linhas_ondas = []
+
+    for ciclo, info in st.session_state.oot_dados.items():
+        linhas_ciclos.append({
+            "Ciclo": ciclo,
+            "Pacotes": info["Pacotes"],
+            "Rotas": info["Rotas"],
+        })
+        for nome_onda, valor_oot in info["Ondas"].items():
+            linhas_ondas.append({
+                "Ciclo": ciclo,
+                "Onda": nome_onda.upper(),
+                "OOT (%)": valor_oot,
+            })
+
+    df_ciclos = pd.DataFrame(linhas_ciclos)
+    df_ondas = pd.DataFrame(linhas_ondas)
+
+    medias_por_ciclo = (
+        df_ondas.groupby("Ciclo")["OOT (%)"].mean().to_dict()
+        if not df_ondas.empty
+        else {}
+    )
+    df_ciclos["Média OOT"] = df_ciclos["Ciclo"].map(medias_por_ciclo)
+
+    total_pacotes = int(df_ciclos["Pacotes"].sum())
+    total_rotas = int(df_ciclos["Rotas"].sum())
+    media_oot = float(df_ondas["OOT (%)"].mean()) if not df_ondas.empty else 0.0
+
+    col_m1, col_m2, col_m3 = st.columns(3)
+    col_m1.metric(
+        "📦 Total de Pacotes (Todos os Ciclos)",
+        f"{total_pacotes:,}".replace(",", "."),
+    )
+    col_m2.metric("🚚 Total de Rotas (Todos os Ciclos)", f"{total_rotas} ROTAS")
+    col_m3.metric(
+        "🎯 Média Geral OOT",
+        f"{media_oot:.1f}%",
+        delta=f"{media_oot - 90:.1f}% vs Meta",
+    )
+
+    st.divider()
+
+    # --- Gráfico 1: Performance OOT (%) por Onda ---
+    st.subheader("1. Performance OOT (%) por Ciclo/Onda vs. Meta (90%)")
+
+    fig_oot = None
+    if not df_ondas.empty:
+        df_ondas["Ciclo_Onda"] = (
+            df_ondas["Ciclo"].str.replace("CICLO ", "", regex=False)
+            + " - "
+            + df_ondas["Onda"]
+        )
+
+        ciclos_destaque = {"CICLO CPM", "CICLO PM", "CICLO SDE"}
+        labels_eixo_x = [
+            f"<span style='color:#FFE200; font-weight:bold;'>{texto}</span>"
+            if ciclo in ciclos_destaque
+            else texto
+            for ciclo, texto in zip(df_ondas["Ciclo"], df_ondas["Ciclo_Onda"])
+        ]
+
+        cores_barras = [
+            "#16a34a" if val >= 90.0 else "#dc2626" for val in df_ondas["OOT (%)"]
+        ]
+
+        fig_oot = go.Figure()
+
+        fig_oot.add_trace(
+            go.Bar(
+                x=df_ondas["Ciclo_Onda"],
+                y=df_ondas["OOT (%)"],
+                marker_color=cores_barras,
+                text=[f"{val:.1f}%" for val in df_ondas["OOT (%)"]],
+                textposition="outside",
+                textfont=dict(size=16, color="white"),
+                name="Performance OOT (%)",
+            )
+        )
+
+        fig_oot.add_trace(
+            go.Scatter(
+                x=df_ondas["Ciclo_Onda"],
+                y=[90.0] * len(df_ondas),
+                mode="lines",
+                line=dict(color="#38bdf8", width=3, dash="dash"),
+                name="Meta OOT (90%)",
+            )
+        )
+
+        fig_oot.update_layout(
+            paper_bgcolor="black",
+            plot_bgcolor="black",
+            font=dict(color="white", size=14),
+            yaxis=dict(title="Performance (%)", range=[0, 118], gridcolor="#1e293b"),
+            xaxis=dict(
+                title="Ciclo / Onda",
+                tickmode="array",
+                tickvals=df_ondas["Ciclo_Onda"],
+                ticktext=labels_eixo_x,
+                tickangle=-25,
+                tickfont=dict(size=13),
+            ),
+            barmode="group",
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="right",
+                x=1,
+                font=dict(size=14),
+            ),
+            margin=dict(b=110, t=70, l=70, r=40),
+            height=480,
+        )
+
+        st.plotly_chart(fig_oot, use_container_width=True)
+    else:
+        df_ondas["Ciclo_Onda"] = []
+        st.info("Adicione pelo menos uma onda para exibir o gráfico de OOT.")
+
+    st.divider()
+
+    # --- Gráfico 2: Quantidade de Rotas e Pacotes por Ciclo ---
+    st.subheader("2. Quantidade de Rotas e Pacotes por Ciclo")
+
+    limite_y_rotas = max(10, float(df_ciclos["Rotas"].max()) * 1.28)
+
+    textos_ciclos = [
+        f"{int(p):,}".replace(",", ".") + f" pct | {int(r)} rotas"
+        for p, r in zip(df_ciclos["Pacotes"], df_ciclos["Rotas"])
+    ]
+
+    anotacoes_meta_ciclo = []
+    status_meta_texto = []
+
+    for ciclo, rotas in zip(df_ciclos["Ciclo"], df_ciclos["Rotas"]):
+        if ciclo in medias_por_ciclo:
+            media_c = medias_por_ciclo[ciclo]
+            bateu_meta = media_c >= 90.0
+            rotulo_meta = f"{media_c:.1f}%"
+            cor_meta = "#16a34a" if bateu_meta else "#dc2626"
+        else:
+            rotulo_meta = "—"
+            cor_meta = "#cbd5e1"
+
+        status_meta_texto.append(rotulo_meta)
+
+        if rotas > 0:
+            anotacoes_meta_ciclo.append(
+                dict(
+                    x=ciclo,
+                    y=rotas / 2,
+                    text=f"<b>{rotulo_meta}</b>",
+                    showarrow=False,
+                    font=dict(color=cor_meta, size=15),
+                    bgcolor="rgba(15, 23, 42, 0.85)",
+                    borderpad=4,
+                    xref="x",
+                    yref="y",
+                )
+            )
+
+    fig_rotas = go.Figure(
+        data=[
+            go.Bar(
+                x=df_ciclos["Ciclo"],
+                y=df_ciclos["Rotas"],
+                customdata=list(zip(df_ciclos["Pacotes"], status_meta_texto)),
+                marker_color="#298466",
+                text=textos_ciclos,
+                textposition="outside",
+                textfont=dict(size=16, color="white"),
+                hovertemplate=(
+                    "<b>%{x}</b><br>"
+                    "Rotas: %{y}<br>"
+                    "Pacotes: %{customdata[0]:,}<br>"
+                    "Média OOT: %{customdata[1]}<extra></extra>"
+                ),
+                name="Rotas",
+            )
+        ]
+    )
+
+    fig_rotas.update_layout(
+        paper_bgcolor="black",
+        plot_bgcolor="black",
+        font=dict(color="white", size=16),
+        yaxis=dict(
+            title="Quantidade de Rotas",
+            range=[0, limite_y_rotas],
+            gridcolor="#1e293b",
+        ),
+        xaxis=dict(title="Ciclo", tickfont=dict(size=14)),
+        annotations=anotacoes_meta_ciclo,
+        margin=dict(b=70, t=50, l=70, r=40),
+        height=440,
+    )
+
+    st.plotly_chart(fig_rotas, use_container_width=True)
+
+    st.divider()
+
+    # --- Botão único para baixar tudo em JPG ---
+    jpg_completo = gerar_reporte_oot_jpg(
+        total_pacotes=total_pacotes,
+        total_rotas=total_rotas,
+        media_oot=media_oot,
+        df_ciclos_resumo=df_ciclos,
+        df_ondas_resumo=df_ondas,
+        medias_map=medias_por_ciclo,
+        fig_oot=fig_oot,
+        fig_rotas=fig_rotas,
+    )
+    st.download_button(
+        label="📥 Baixar Reporte Completo OOT (JPG)",
+        data=jpg_completo,
+        file_name=f"reporte_completo_oot_{date.today().strftime('%d_%m_%Y')}.jpg",
+        mime="image/jpeg",
+        use_container_width=True,
+    )
