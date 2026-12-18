@@ -1,7 +1,6 @@
 from datetime import date
 import io
 import os
-import textwrap
 
 import pandas as pd
 from PIL import Image, ImageDraw, ImageFont
@@ -43,40 +42,123 @@ if st.session_state.pagina_atual == "Reporte":
     if "reportes" not in st.session_state:
         st.session_state.reportes = []
 
-    def gerar_imagem_relatorio(reportes):
-        """Gera uma imagem PNG no tamanho mínimo de folha A4 (1240x1754 px - 150 DPI)
-        com o logo do Mercado Livre no cabeçalho."""
-        largura = 1240
-        altura_minima_a4 = 1754
+    def _carregar_fontes_reporte():
+        candidatos_bold = [
+            "arialbd.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+        ]
+        candidatos_regular = [
+            "arial.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+        ]
+
+        fonte_b = next((p for p in candidatos_bold if os.path.exists(p)), None)
+        fonte_r = next(
+            (p for p in candidatos_regular if os.path.exists(p)), None
+        )
+
+        if fonte_b and fonte_r:
+            return (
+                ImageFont.truetype(fonte_b, 34),
+                ImageFont.truetype(fonte_r, 21),
+                ImageFont.truetype(fonte_b, 24),
+                ImageFont.truetype(fonte_r, 23),
+            )
+        padrao = ImageFont.load_default()
+        return (padrao, padrao, padrao, padrao)
+
+    def _quebrar_texto_por_largura(draw, texto, fonte, largura_max):
+        """Quebra o texto considerando parágrafos e largura real em pixels."""
+        linhas_finais = []
+        for paragrafo in texto.splitlines() or [""]:
+            palavras = paragrafo.split()
+            if not palavras:
+                linhas_finais.append("")
+                continue
+
+            linha_atual = palavras[0]
+            for palavra in palavras[1:]:
+                teste = f"{linha_atual} {palavra}"
+                bbox = draw.textbbox((0, 0), teste, font=fonte)
+                if (bbox[2] - bbox[0]) <= largura_max:
+                    linha_atual = teste
+                else:
+                    linhas_finais.append(linha_atual)
+                    linha_atual = palavra
+            linhas_finais.append(linha_atual)
+
+        return linhas_finais or ["Sem observações."]
+
+    def gerar_imagem_relatorio(reportes, formato="PNG"):
+        """Gera imagem em PNG ou JPG de alta nitidez, ajustando a altura ao conteúdo."""
+        largura = 1400
+        altura_minima = 1754 if formato.upper() == "PNG" else 600
         altura_cabecalho = 150
         margem = 45
+        larg_card = largura - 2 * margem
 
-        try:
-            fonte_titulo = ImageFont.truetype("arialbd.ttf", 34)
-            fonte_subtitulo = ImageFont.truetype("arial.ttf", 20)
-            fonte_negrito = ImageFont.truetype("arialbd.ttf", 24)
-            fonte_texto = ImageFont.truetype("arial.ttf", 22)
-        except OSError:
-            fonte_titulo = ImageFont.load_default()
-            fonte_subtitulo = ImageFont.load_default()
-            fonte_negrito = ImageFont.load_default()
-            fonte_texto = ImageFont.load_default()
+        fonte_titulo, fonte_subtitulo, fonte_negrito, fonte_texto = (
+            _carregar_fontes_reporte()
+        )
+
+        img_med = Image.new("RGB", (largura, 200), color=(255, 255, 255))
+        draw_med = ImageDraw.Draw(img_med)
+
+        tam_foto_base = 260
+        larg_area_texto = larg_card - (20 + tam_foto_base + 35 + 25)
+        altura_linha = 32
 
         cartoes_preparados = []
         altura_conteudo = altura_cabecalho + margem
 
         for item in reportes:
-            linhas_texto = textwrap.wrap(item["Passagem de Turno"], width=66)
-            if not linhas_texto:
-                linhas_texto = ["Sem observações."]
+            linhas_texto = _quebrar_texto_por_largura(
+                draw_med,
+                item["Passagem de Turno"],
+                fonte_texto,
+                larg_area_texto,
+            )
 
-            altura_texto = 90 + (len(linhas_texto) * 30)
-            altura_card = max(270, altura_texto + 35)
+            altura_foto_real = tam_foto_base
+            foto_redimensionada = None
+            if item["Imagem"] is not None:
+                try:
+                    foto_orig = Image.open(
+                        io.BytesIO(item["Imagem"])
+                    ).convert("RGB")
+                    escala_w = tam_foto_base / max(1, foto_orig.width)
+                    novo_w = max(1, int(foto_orig.width * escala_w))
+                    novo_h = max(1, int(foto_orig.height * escala_w))
+                    if novo_h > 420:
+                        escala_h = 420 / novo_h
+                        novo_w = max(1, int(novo_w * escala_h))
+                        novo_h = max(1, int(novo_h * escala_h))
+                    foto_redimensionada = foto_orig.resize(
+                        (novo_w, novo_h), Image.Resampling.LANCZOS
+                    )
+                    altura_foto_real = max(200, novo_h)
+                except Exception:
+                    foto_redimensionada = None
 
-            cartoes_preparados.append((item, linhas_texto, altura_card))
+            altura_bloco_texto = 85 + len(linhas_texto) * altura_linha
+            altura_card = max(
+                250, altura_foto_real + 40, altura_bloco_texto + 30
+            )
+
+            cartoes_preparados.append((
+                item,
+                linhas_texto,
+                foto_redimensionada,
+                altura_foto_real,
+                altura_card,
+            ))
             altura_conteudo += altura_card + 25
 
-        altura_total = max(altura_minima_a4, altura_conteudo + margem)
+        altura_total = max(altura_minima, altura_conteudo + margem)
 
         img = Image.new("RGB", (largura, altura_total), color=(248, 249, 250))
         draw = ImageDraw.Draw(img)
@@ -88,7 +170,7 @@ if st.session_state.pagina_atual == "Reporte":
         if os.path.exists(caminho_logo):
             try:
                 logo = Image.open(caminho_logo).convert("RGB")
-                logo.thumbnail((170, 95))
+                logo.thumbnail((180, 96), Image.Resampling.LANCZOS)
                 y_logo = (120 - logo.height) // 2
                 img.paste(logo, (margem, y_logo))
                 x_titulo = margem + logo.width + 30
@@ -96,7 +178,7 @@ if st.session_state.pagina_atual == "Reporte":
                 pass
 
         draw.text(
-            (x_titulo, 28),
+            (x_titulo, 26),
             "REPORTE DE MONITORAMENTO - SMG1",
             fill=(15, 23, 42),
             font=fonte_titulo,
@@ -110,9 +192,13 @@ if st.session_state.pagina_atual == "Reporte":
 
         y_atual = altura_cabecalho
 
-        for idx, (item, linhas_texto, altura_card) in enumerate(
-            cartoes_preparados, start=1
-        ):
+        for idx, (
+            item,
+            linhas_texto,
+            foto_redimensionada,
+            altura_foto_real,
+            altura_card,
+        ) in enumerate(cartoes_preparados, start=1):
             draw.rounded_rectangle(
                 [(margem, y_atual), (largura - margem, y_atual + altura_card)],
                 radius=12,
@@ -123,43 +209,47 @@ if st.session_state.pagina_atual == "Reporte":
 
             x_foto = margem + 20
             y_foto = y_atual + 20
-            tam_foto = 230
 
-            if item["Imagem"] is not None:
-                foto = Image.open(io.BytesIO(item["Imagem"])).convert("RGB")
-                foto.thumbnail((tam_foto, tam_foto))
-                offset_x = x_foto + (tam_foto - foto.width) // 2
-                offset_y = y_foto + (tam_foto - foto.height) // 2
-                img.paste(foto, (offset_x, offset_y))
+            if foto_redimensionada is not None:
+                offset_x = (
+                    x_foto + (tam_foto_base - foto_redimensionada.width) // 2
+                )
+                offset_y = (
+                    y_foto + (altura_foto_real - foto_redimensionada.height) // 2
+                )
+                img.paste(foto_redimensionada, (offset_x, offset_y))
             else:
                 draw.rectangle(
-                    [(x_foto, y_foto), (x_foto + tam_foto, y_foto + tam_foto)],
+                    [
+                        (x_foto, y_foto),
+                        (x_foto + tam_foto_base, y_foto + 220),
+                    ],
                     fill=(241, 245, 249),
                     outline=(203, 213, 225),
                     width=2,
                 )
                 draw.text(
-                    (x_foto + 68, y_foto + 102),
+                    (x_foto + 85, y_foto + 98),
                     "Sem foto",
                     fill=(100, 116, 139),
                     font=fonte_texto,
                 )
 
-            x_texto = x_foto + tam_foto + 35
+            x_texto = x_foto + tam_foto_base + 35
             draw.text(
-                (x_texto, y_atual + 24),
+                (x_texto, y_atual + 22),
                 f"#{idx} | Data: {item['Data']} - {item['Turno']} ({item['Tipo de Reporte']})",
                 fill=(30, 58, 138),
                 font=fonte_negrito,
             )
 
             draw.line(
-                [(x_texto, y_atual + 62), (largura - margem - 25, y_atual + 62)],
+                [(x_texto, y_atual + 60), (largura - margem - 25, y_atual + 60)],
                 fill=(226, 232, 240),
                 width=2,
             )
 
-            y_linha = y_atual + 78
+            y_linha = y_atual + 76
             for linha in linhas_texto:
                 draw.text(
                     (x_texto, y_linha),
@@ -167,12 +257,15 @@ if st.session_state.pagina_atual == "Reporte":
                     fill=(30, 41, 59),
                     font=fonte_texto,
                 )
-                y_linha += 30
+                y_linha += altura_linha
 
             y_atual += altura_card + 25
 
         buffer = io.BytesIO()
-        img.save(buffer, format="PNG", dpi=(150, 150))
+        if formato.upper() == "JPG" or formato.upper() == "JPEG":
+            img.save(buffer, format="JPEG", quality=98, subsampling=0)
+        else:
+            img.save(buffer, format="PNG", dpi=(150, 150))
         return buffer.getvalue()
 
     with st.form("form_reporte", clear_on_submit=True):
@@ -232,14 +325,29 @@ if st.session_state.pagina_atual == "Reporte":
     st.subheader(f"Reportes Registrados ({len(st.session_state.reportes)})")
 
     if st.session_state.reportes:
-        imagem_relatorio = gerar_imagem_relatorio(st.session_state.reportes)
-        st.download_button(
-            label="📥 Baixar Reporte em Imagem A4 (PNG)",
-            data=imagem_relatorio,
-            file_name=f"reporte_smg1_{date.today().strftime('%d_%m_%Y')}.png",
-            mime="image/png",
-            use_container_width=True,
-        )
+        col_dl1, col_dl2 = st.columns(2)
+        with col_dl1:
+            imagem_relatorio_jpg = gerar_imagem_relatorio(
+                st.session_state.reportes, formato="JPG"
+            )
+            st.download_button(
+                label="📥 Baixar Reporte em JPG (Alta Nitidez)",
+                data=imagem_relatorio_jpg,
+                file_name=f"reporte_smg1_{date.today().strftime('%d_%m_%Y')}.jpg",
+                mime="image/jpeg",
+                use_container_width=True,
+            )
+        with col_dl2:
+            imagem_relatorio_png = gerar_imagem_relatorio(
+                st.session_state.reportes, formato="PNG"
+            )
+            st.download_button(
+                label="📥 Baixar Reporte em PNG A4",
+                data=imagem_relatorio_png,
+                file_name=f"reporte_smg1_{date.today().strftime('%d_%m_%Y')}.png",
+                mime="image/png",
+                use_container_width=True,
+            )
 
         dados_tabela = [
             {k: v for k, v in item.items() if k != "Imagem"}
@@ -291,8 +399,12 @@ elif st.session_state.pagina_atual == "OOT":
             "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
             "/System/Library/Fonts/Supplemental/Arial.ttf",
         ]
-        caminho_b = next((p for p in candidatos_bold if os.path.exists(p)), None)
-        caminho_r = next((p for p in candidatos_regular if os.path.exists(p)), None)
+        caminho_b = next(
+            (p for p in candidatos_bold if os.path.exists(p)), None
+        )
+        caminho_r = next(
+            (p for p in candidatos_regular if os.path.exists(p)), None
+        )
 
         if caminho_b and caminho_r:
             return (
@@ -309,7 +421,9 @@ elif st.session_state.pagina_atual == "OOT":
 
     def _encaixar_imagem_na_caixa(img, larg_max, alt_max, fundo=(0, 0, 0)):
         caixa = Image.new("RGB", (larg_max, alt_max), color=fundo)
-        escala = min(larg_max / max(1, img.width), alt_max / max(1, img.height))
+        escala = min(
+            larg_max / max(1, img.width), alt_max / max(1, img.height)
+        )
         novo_w = max(1, int(img.width * escala))
         novo_h = max(1, int(img.height * escala))
         img_red = img.resize((novo_w, novo_h), Image.Resampling.LANCZOS)
@@ -335,12 +449,23 @@ elif st.session_state.pagina_atual == "OOT":
         alt_area = y_base - y_topo
         larg_area = x_dir - x_esq
 
-        draw.line([(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3)
-        draw.line([(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3)
+        draw.line(
+            [(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3
+        )
+        draw.line(
+            [(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3
+        )
 
         y_meta = y_base - int((90.0 / 115.0) * alt_area)
-        draw.line([(x_esq, y_meta), (x_dir, y_meta)], fill=(56, 189, 248), width=4)
-        draw.text((x_dir - 220, y_meta - 42), "Meta 90%", fill=(56, 189, 248), font=f_hdr)
+        draw.line(
+            [(x_esq, y_meta), (x_dir, y_meta)], fill=(56, 189, 248), width=4
+        )
+        draw.text(
+            (x_dir - 220, y_meta - 42),
+            "Meta 90%",
+            fill=(56, 189, 248),
+            font=f_hdr,
+        )
 
         n = len(df_ondas_plot)
         if n == 0:
@@ -363,14 +488,28 @@ elif st.session_state.pagina_atual == "OOT":
 
             cor_barra = (22, 163, 74) if val >= 90.0 else (220, 38, 38)
             draw.rectangle([(x0, y0), (x1, y_base)], fill=cor_barra)
-            draw.text((x0 - 8, max(58, y0 - 38)), f"{val:.1f}%", fill=(255, 255, 255), font=f_cel)
+            draw.text(
+                (x0 - 8, max(58, y0 - 38)),
+                f"{val:.1f}%",
+                fill=(255, 255, 255),
+                font=f_cel,
+            )
 
-            cor_lbl = (255, 226, 0) if ciclo in ciclos_destaque else (226, 232, 240)
-            draw.text((x0 - 18, y_base + 16 + (i % 2) * 34), rotulo, fill=cor_lbl, font=f_cel)
+            cor_lbl = (
+                (255, 226, 0) if ciclo in ciclos_destaque else (226, 232, 240)
+            )
+            draw.text(
+                (x0 - 18, y_base + 16 + (i % 2) * 34),
+                rotulo,
+                fill=cor_lbl,
+                font=f_cel,
+            )
 
         return img
 
-    def _desenhar_grafico_rotas_pil(df_ciclos_plot, medias_map, largura, altura, fontes):
+    def _desenhar_grafico_rotas_pil(
+        df_ciclos_plot, medias_map, largura, altura, fontes
+    ):
         img = Image.new("RGB", (largura, altura), color=(0, 0, 0))
         draw = ImageDraw.Draw(img)
         _, _, _, _, f_hdr, f_cel, f_bold = fontes
@@ -387,8 +526,12 @@ elif st.session_state.pagina_atual == "OOT":
         alt_area = y_base - y_topo
         larg_area = x_dir - x_esq
 
-        draw.line([(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3)
-        draw.line([(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3)
+        draw.line(
+            [(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3
+        )
+        draw.line(
+            [(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3
+        )
 
         n = len(df_ciclos_plot)
         if n == 0:
@@ -411,20 +554,39 @@ elif st.session_state.pagina_atual == "OOT":
 
             draw.rectangle([(x0, y0), (x1, y_base)], fill=(41, 132, 102))
 
-            txt_topo = f"{pacotes:,}".replace(",", ".") + f" pct | {rotas} rotas"
-            draw.text((max(24, x0 - 30), max(60, y0 - 40)), txt_topo, fill=(255, 255, 255), font=f_cel)
+            txt_topo = (
+                f"{pacotes:,}".replace(",", ".") + f" pct | {rotas} rotas"
+            )
+            draw.text(
+                (max(24, x0 - 30), max(60, y0 - 40)),
+                txt_topo,
+                fill=(255, 255, 255),
+                font=f_cel,
+            )
 
             if ciclo in medias_map and rotas > 0:
                 media_c = float(medias_map[ciclo])
                 cor_meta = (22, 163, 74) if media_c >= 90.0 else (220, 38, 38)
                 y_mid = (y0 + y_base) // 2 - 18
-                draw.text((x0 + 18, y_mid), f"{media_c:.1f}%", fill=cor_meta, font=f_bold)
+                draw.text(
+                    (x0 + 18, y_mid),
+                    f"{media_c:.1f}%",
+                    fill=cor_meta,
+                    font=f_bold,
+                )
 
-            draw.text((x0 + 12, y_base + 22), ciclo, fill=(226, 232, 240), font=f_bold)
+            draw.text(
+                (x0 + 12, y_base + 22),
+                ciclo,
+                fill=(226, 232, 240),
+                font=f_bold,
+            )
 
         return img
 
-    def _obter_imagem_grafico(fig, caminho_ref, largura, altura, fallback_fn):
+    def _obter_imagem_grafico(
+        fig, caminho_ref, largura, altura, fallback_fn
+    ):
         if fig is not None:
             try:
                 bytes_png = fig.to_image(
@@ -434,14 +596,18 @@ elif st.session_state.pagina_atual == "OOT":
                     scale=2,
                 )
                 img_fig = Image.open(io.BytesIO(bytes_png)).convert("RGB")
-                return _encaixar_imagem_na_caixa(img_fig, largura, altura, fundo=(0, 0, 0))
+                return _encaixar_imagem_na_caixa(
+                    img_fig, largura, altura, fundo=(0, 0, 0)
+                )
             except Exception:
                 pass
 
         if caminho_ref and os.path.exists(caminho_ref):
             try:
                 img_ref = Image.open(caminho_ref).convert("RGB")
-                return _encaixar_imagem_na_caixa(img_ref, largura, altura, fundo=(0, 0, 0))
+                return _encaixar_imagem_na_caixa(
+                    img_ref, largura, altura, fundo=(0, 0, 0)
+                )
             except Exception:
                 pass
 
@@ -475,22 +641,40 @@ elif st.session_state.pagina_atual == "OOT":
             - altura_tabela
             - espaco_secoes * 3
         )
-        altura_graf_oot = int(altura_restante * 0.52) if not df_ondas_resumo.empty else 0
-        altura_graf_rotas = (
-            altura_restante - altura_graf_oot - (espaco_secoes if not df_ondas_resumo.empty else 0)
+        altura_graf_oot = (
+            int(altura_restante * 0.52) if not df_ondas_resumo.empty else 0
+        )
+        altura_graf_rotas = altura_restante - altura_graf_oot - (
+            espaco_secoes if not df_ondas_resumo.empty else 0
         )
 
         fontes_pil = _carregar_fontes_oot_a4()
-        fonte_titulo, fonte_sub, fonte_kpi_tit, fonte_kpi_val, fonte_tab_hdr, fonte_tab_cel, fonte_tab_bold = fontes_pil
+        (
+            fonte_titulo,
+            fonte_sub,
+            fonte_kpi_tit,
+            fonte_kpi_val,
+            fonte_tab_hdr,
+            fonte_tab_cel,
+            fonte_tab_bold,
+        ) = fontes_pil
 
-        canvas = Image.new("RGB", (A4_LARGURA, A4_ALTURA), color=(248, 249, 250))
+        canvas = Image.new(
+            "RGB", (A4_LARGURA, A4_ALTURA), color=(248, 249, 250)
+        )
         draw = ImageDraw.Draw(canvas)
 
         # 1. Cabeçalho
         y = margem
-        draw.rectangle([(margem, y), (A4_LARGURA - margem, y + altura_cabecalho)], fill=(255, 230, 0))
         draw.rectangle(
-            [(margem, y + altura_cabecalho - 12), (A4_LARGURA - margem, y + altura_cabecalho)],
+            [(margem, y), (A4_LARGURA - margem, y + altura_cabecalho)],
+            fill=(255, 230, 0),
+        )
+        draw.rectangle(
+            [
+                (margem, y + altura_cabecalho - 12),
+                (A4_LARGURA - margem, y + altura_cabecalho),
+            ],
             fill=(30, 58, 138),
         )
         draw.text(
@@ -525,8 +709,18 @@ elif st.session_state.pagina_atual == "OOT":
                 outline=(203, 213, 225),
                 width=3,
             )
-            draw.text((x0 + 30, y + 24), tit, fill=(100, 116, 139), font=fonte_kpi_tit)
-            draw.text((x0 + 30, y + 78), val, fill=(15, 23, 42), font=fonte_kpi_val)
+            draw.text(
+                (x0 + 30, y + 24),
+                tit,
+                fill=(100, 116, 139),
+                font=fonte_kpi_tit,
+            )
+            draw.text(
+                (x0 + 30, y + 78),
+                val,
+                fill=(15, 23, 42),
+                font=fonte_kpi_val,
+            )
 
         # 3. Tabela resumo por ciclo
         y += altura_resumo + espaco_secoes
@@ -537,7 +731,12 @@ elif st.session_state.pagina_atual == "OOT":
             outline=(203, 213, 225),
             width=3,
         )
-        draw.text((margem + 32, y + 18), "RESUMO POR CICLO", fill=(15, 23, 42), font=fonte_tab_hdr)
+        draw.text(
+            (margem + 32, y + 18),
+            "RESUMO POR CICLO",
+            fill=(15, 23, 42),
+            font=fonte_tab_hdr,
+        )
 
         y_tab = y + 66
         col_widths = [
@@ -548,18 +747,38 @@ elif st.session_state.pagina_atual == "OOT":
         ]
         headers = ["Ciclo", "Pacotes", "Rotas", "Média OOT (Meta 90%)"]
 
-        draw.rectangle([(margem + 20, y_tab), (A4_LARGURA - margem - 20, y_tab + altura_linha_tab)], fill=(15, 23, 42))
+        draw.rectangle(
+            [
+                (margem + 20, y_tab),
+                (A4_LARGURA - margem - 20, y_tab + altura_linha_tab),
+            ],
+            fill=(15, 23, 42),
+        )
         x_cel = margem + 36
         for h_txt, w_col in zip(headers, col_widths):
-            draw.text((x_cel, y_tab + 14), h_txt, fill=(255, 255, 255), font=fonte_tab_hdr)
+            draw.text(
+                (x_cel, y_tab + 14),
+                h_txt,
+                fill=(255, 255, 255),
+                font=fonte_tab_hdr,
+            )
             x_cel += w_col
 
         for idx_r, row in df_ciclos_resumo.iterrows():
             y_row = y_tab + (idx_r + 1) * altura_linha_tab
             bg_row = (248, 250, 252) if idx_r % 2 == 1 else (255, 255, 255)
-            draw.rectangle([(margem + 20, y_row), (A4_LARGURA - margem - 20, y_row + altura_linha_tab)], fill=bg_row)
+            draw.rectangle(
+                [
+                    (margem + 20, y_row),
+                    (A4_LARGURA - margem - 20, y_row + altura_linha_tab),
+                ],
+                fill=bg_row,
+            )
             draw.line(
-                [(margem + 20, y_row + altura_linha_tab), (A4_LARGURA - margem - 20, y_row + altura_linha_tab)],
+                [
+                    (margem + 20, y_row + altura_linha_tab),
+                    (A4_LARGURA - margem - 20, y_row + altura_linha_tab),
+                ],
                 fill=(226, 232, 240),
                 width=2,
             )
@@ -594,7 +813,9 @@ elif st.session_state.pagina_atual == "OOT":
                 CAMINHO_IMG_OOT_REF,
                 larg_util,
                 altura_graf_oot,
-                lambda: _desenhar_grafico_oot_pil(df_ondas_resumo, larg_util, altura_graf_oot, fontes_pil),
+                lambda: _desenhar_grafico_oot_pil(
+                    df_ondas_resumo, larg_util, altura_graf_oot, fontes_pil
+                ),
             )
             canvas.paste(img_oot, (margem, y))
             y += altura_graf_oot + espaco_secoes
@@ -605,12 +826,16 @@ elif st.session_state.pagina_atual == "OOT":
             CAMINHO_IMG_ROTAS_REF,
             larg_util,
             altura_graf_rotas,
-            lambda: _desenhar_grafico_rotas_pil(df_ciclos_resumo, medias_map, larg_util, altura_graf_rotas, fontes_pil),
+            lambda: _desenhar_grafico_rotas_pil(
+                df_ciclos_resumo, medias_map, larg_util, altura_graf_rotas, fontes_pil
+            ),
         )
         canvas.paste(img_rotas, (margem, y))
 
         buffer = io.BytesIO()
-        canvas.save(buffer, format="JPEG", quality=98, subsampling=0, dpi=(300, 300))
+        canvas.save(
+            buffer, format="JPEG", quality=98, subsampling=0, dpi=(300, 300)
+        )
         return buffer.getvalue()
 
     if "oot_dados" not in st.session_state:
@@ -685,7 +910,9 @@ elif st.session_state.pagina_atual == "OOT":
             ondas_dict = info["Ondas"]
             if ondas_dict:
                 cols_ondas = st.columns(min(4, len(ondas_dict)))
-                for idx_onda, (nome_onda, valor_oot) in enumerate(ondas_dict.items()):
+                for idx_onda, (nome_onda, valor_oot) in enumerate(
+                    ondas_dict.items()
+                ):
                     with cols_ondas[idx_onda % len(cols_ondas)]:
                         ondas_dict[nome_onda] = st.number_input(
                             f"{nome_onda}:",
