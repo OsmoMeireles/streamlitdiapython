@@ -1141,7 +1141,7 @@ elif st.session_state.pagina_atual == "OOT":
             range=[0, limite_y_rotas],
             gridcolor="#1e293b",
         ),
-        xaxis=dict(title="Ciclo", tickfont=dict(size=14)),
+        xaxis=dict(title="Ciclo", tickfont=dict(size=21)),
         annotations=anotacoes_meta_ciclo,
         margin=dict(b=70, t=50, l=70, r=40),
         height=440,
