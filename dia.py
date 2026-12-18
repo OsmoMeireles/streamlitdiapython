@@ -380,464 +380,6 @@ elif st.session_state.pagina_atual == "OOT":
     st.title("📊 Report de Expedição Diário — OOT")
     st.caption("Meta OOT = 90% | Resultados ≥ 90% em Verde e < 90% em Vermelho")
 
-    A4_LARGURA = 2480
-    A4_ALTURA = 3508
-
-    CAMINHO_IMG_OOT_REF = "image_09a32b.png"
-    CAMINHO_IMG_ROTAS_REF = "image_09a3a6.png"
-
-    def _carregar_fontes_oot_a4():
-        candidatos_bold = [
-            "arialbd.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-            "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        ]
-        candidatos_regular = [
-            "arial.ttf",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-            "/System/Library/Fonts/Supplemental/Arial.ttf",
-        ]
-        caminho_b = next(
-            (p for p in candidatos_bold if os.path.exists(p)), None
-        )
-        caminho_r = next(
-            (p for p in candidatos_regular if os.path.exists(p)), None
-        )
-
-        if caminho_b and caminho_r:
-            return (
-                ImageFont.truetype(caminho_b, 56),
-                ImageFont.truetype(caminho_r, 32),
-                ImageFont.truetype(caminho_b, 28),
-                ImageFont.truetype(caminho_b, 58),
-                ImageFont.truetype(caminho_b, 32),
-                ImageFont.truetype(caminho_r, 32),
-                ImageFont.truetype(caminho_b, 32),
-            )
-        padrao = ImageFont.load_default()
-        return (padrao, padrao, padrao, padrao, padrao, padrao, padrao)
-
-    def _encaixar_imagem_na_caixa(img, larg_max, alt_max, fundo=(0, 0, 0)):
-        caixa = Image.new("RGB", (larg_max, alt_max), color=fundo)
-        escala = min(
-            larg_max / max(1, img.width), alt_max / max(1, img.height)
-        )
-        novo_w = max(1, int(img.width * escala))
-        novo_h = max(1, int(img.height * escala))
-        img_red = img.resize((novo_w, novo_h), Image.Resampling.LANCZOS)
-        ox = (larg_max - novo_w) // 2
-        oy = (alt_max - novo_h) // 2
-        caixa.paste(img_red, (ox, oy))
-        return caixa
-
-    def _desenhar_grafico_oot_pil(df_ondas_plot, largura, altura, fontes):
-        img = Image.new("RGB", (largura, altura), color=(0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        _, _, _, _, f_hdr, f_cel, f_bold = fontes
-
-        draw.text(
-            (36, 24),
-            "1. PERFORMANCE OOT (%) POR CICLO/ONDA VS. META (90%)",
-            fill=(255, 255, 255),
-            font=f_bold,
-        )
-
-        x_esq, x_dir = 120, largura - 50
-        y_topo, y_base = 105, altura - 150
-        alt_area = y_base - y_topo
-        larg_area = x_dir - x_esq
-
-        draw.line(
-            [(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3
-        )
-        draw.line(
-            [(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3
-        )
-
-        y_meta = y_base - int((90.0 / 115.0) * alt_area)
-        draw.line(
-            [(x_esq, y_meta), (x_dir, y_meta)], fill=(56, 189, 248), width=4
-        )
-        draw.text(
-            (x_dir - 220, y_meta - 42),
-            "Meta 90%",
-            fill=(56, 189, 248),
-            font=f_hdr,
-        )
-
-        n = len(df_ondas_plot)
-        if n == 0:
-            return img
-
-        passo = larg_area / n
-        larg_barra = max(24, int(passo * 0.60))
-        ciclos_destaque = {"CICLO CPM", "CICLO PM", "CICLO SDE"}
-
-        for i, (_, row) in enumerate(df_ondas_plot.iterrows()):
-            val = float(row["OOT (%)"])
-            ciclo = str(row["Ciclo"])
-            rotulo = str(row["Ciclo_Onda"])
-
-            cx = int(x_esq + (i + 0.5) * passo)
-            x0 = cx - larg_barra // 2
-            x1 = cx + larg_barra // 2
-            h_barra = int((min(val, 115.0) / 115.0) * alt_area)
-            y0 = y_base - h_barra
-
-            cor_barra = (22, 163, 74) if val >= 90.0 else (220, 38, 38)
-            draw.rectangle([(x0, y0), (x1, y_base)], fill=cor_barra)
-            draw.text(
-                (x0 - 8, max(58, y0 - 38)),
-                f"{val:.1f}%",
-                fill=(255, 255, 255),
-                font=f_cel,
-            )
-
-            cor_lbl = (
-                (255, 226, 0) if ciclo in ciclos_destaque else (226, 232, 240)
-            )
-            draw.text(
-                (x0 - 18, y_base + 16 + (i % 2) * 34),
-                rotulo,
-                fill=cor_lbl,
-                font=f_cel,
-            )
-
-        return img
-
-    def _desenhar_grafico_rotas_pil(
-        df_ciclos_plot, medias_map, largura, altura, fontes
-    ):
-        img = Image.new("RGB", (largura, altura), color=(0, 0, 0))
-        draw = ImageDraw.Draw(img)
-        _, _, _, _, f_hdr, f_cel, f_bold = fontes
-
-        draw.text(
-            (36, 24),
-            "2. QUANTIDADE DE ROTAS E PACOTES POR CICLO",
-            fill=(255, 255, 255),
-            font=f_bold,
-        )
-
-        x_esq, x_dir = 120, largura - 50
-        y_topo, y_base = 110, altura - 95
-        alt_area = y_base - y_topo
-        larg_area = x_dir - x_esq
-
-        draw.line(
-            [(x_esq, y_topo), (x_esq, y_base)], fill=(71, 85, 105), width=3
-        )
-        draw.line(
-            [(x_esq, y_base), (x_dir, y_base)], fill=(71, 85, 105), width=3
-        )
-
-        n = len(df_ciclos_plot)
-        if n == 0:
-            return img
-
-        max_rotas = max(10.0, float(df_ciclos_plot["Rotas"].max()) * 1.28)
-        passo = larg_area / n
-        larg_barra = max(60, int(passo * 0.56))
-
-        for i, (_, row) in enumerate(df_ciclos_plot.iterrows()):
-            ciclo = str(row["Ciclo"])
-            pacotes = int(row["Pacotes"])
-            rotas = int(row["Rotas"])
-
-            cx = int(x_esq + (i + 0.5) * passo)
-            x0 = cx - larg_barra // 2
-            x1 = cx + larg_barra // 2
-            h_barra = int((rotas / max_rotas) * alt_area)
-            y0 = y_base - h_barra
-
-            draw.rectangle([(x0, y0), (x1, y_base)], fill=(41, 132, 102))
-
-            txt_topo = (
-                f"{pacotes:,}".replace(",", ".") + f" pct | {rotas} rotas"
-            )
-            draw.text(
-                (max(24, x0 - 30), max(60, y0 - 40)),
-                txt_topo,
-                fill=(255, 255, 255),
-                font=f_cel,
-            )
-
-            if ciclo in medias_map and rotas > 0:
-                media_c = float(medias_map[ciclo])
-                cor_meta = (22, 163, 74) if media_c >= 90.0 else (220, 38, 38)
-                y_mid = (y0 + y_base) // 2 - 18
-                draw.text(
-                    (x0 + 18, y_mid),
-                    f"{media_c:.1f}%",
-                    fill=cor_meta,
-                    font=f_bold,
-                )
-
-            draw.text(
-                (x0 + 12, y_base + 22),
-                ciclo,
-                fill=(226, 232, 240),
-                font=f_bold,
-            )
-
-        return img
-
-    def _obter_imagem_grafico(
-        fig, caminho_ref, largura, altura, fallback_fn
-    ):
-        if fig is not None:
-            try:
-                bytes_png = fig.to_image(
-                    format="png",
-                    width=largura,
-                    height=altura,
-                    scale=2,
-                )
-                img_fig = Image.open(io.BytesIO(bytes_png)).convert("RGB")
-                return _encaixar_imagem_na_caixa(
-                    img_fig, largura, altura, fundo=(0, 0, 0)
-                )
-            except Exception:
-                pass
-
-        if caminho_ref and os.path.exists(caminho_ref):
-            try:
-                img_ref = Image.open(caminho_ref).convert("RGB")
-                return _encaixar_imagem_na_caixa(
-                    img_ref, largura, altura, fundo=(0, 0, 0)
-                )
-            except Exception:
-                pass
-
-        return fallback_fn()
-
-    def gerar_reporte_oot_jpg(
-        total_pacotes,
-        total_rotas,
-        media_oot,
-        df_ciclos_resumo,
-        df_ondas_resumo,
-        medias_map,
-        fig_oot,
-        fig_rotas,
-    ):
-        margem = 70
-        larg_util = A4_LARGURA - 2 * margem
-        altura_cabecalho = 210
-        altura_resumo = 185
-
-        linhas_tab = len(df_ciclos_resumo) + 1
-        altura_linha_tab = 64
-        altura_tabela = 76 + linhas_tab * altura_linha_tab
-
-        espaco_secoes = 36
-        altura_restante = (
-            A4_ALTURA
-            - margem * 2
-            - altura_cabecalho
-            - altura_resumo
-            - altura_tabela
-            - espaco_secoes * 3
-        )
-        altura_graf_oot = (
-            int(altura_restante * 0.52) if not df_ondas_resumo.empty else 0
-        )
-        altura_graf_rotas = altura_restante - altura_graf_oot - (
-            espaco_secoes if not df_ondas_resumo.empty else 0
-        )
-
-        fontes_pil = _carregar_fontes_oot_a4()
-        (
-            fonte_titulo,
-            fonte_sub,
-            fonte_kpi_tit,
-            fonte_kpi_val,
-            fonte_tab_hdr,
-            fonte_tab_cel,
-            fonte_tab_bold,
-        ) = fontes_pil
-
-        canvas = Image.new(
-            "RGB", (A4_LARGURA, A4_ALTURA), color=(248, 249, 250)
-        )
-        draw = ImageDraw.Draw(canvas)
-
-        # 1. Cabeçalho
-        y = margem
-        draw.rectangle(
-            [(margem, y), (A4_LARGURA - margem, y + altura_cabecalho)],
-            fill=(255, 230, 0),
-        )
-        draw.rectangle(
-            [
-                (margem, y + altura_cabecalho - 12),
-                (A4_LARGURA - margem, y + altura_cabecalho),
-            ],
-            fill=(30, 58, 138),
-        )
-        draw.text(
-            (margem + 40, y + 32),
-            "REPORT DE EXPEDIÇÃO DIÁRIO — OOT (SMG1)",
-            fill=(15, 23, 42),
-            font=fonte_titulo,
-        )
-        draw.text(
-            (margem + 40, y + 116),
-            f"Emitido em: {date.today().strftime('%d/%m/%Y')}  |  Meta OOT: 90,0%  |  Folha A4",
-            fill=(51, 65, 85),
-            font=fonte_sub,
-        )
-
-        # 2. Cards de resumo
-        y += altura_cabecalho + espaco_secoes
-        cards = [
-            ("TOTAL DE PACOTES", f"{total_pacotes:,}".replace(",", ".")),
-            ("TOTAL DE ROTAS", f"{total_rotas} ROTAS"),
-            ("MÉDIA GERAL OOT", f"{media_oot:.1f}%"),
-        ]
-        espaco_card = 32
-        larg_card = (larg_util - 2 * espaco_card) // 3
-        for i, (tit, val) in enumerate(cards):
-            x0 = margem + i * (larg_card + espaco_card)
-            x1 = x0 + larg_card
-            draw.rounded_rectangle(
-                [(x0, y), (x1, y + altura_resumo)],
-                radius=16,
-                fill=(255, 255, 255),
-                outline=(203, 213, 225),
-                width=3,
-            )
-            draw.text(
-                (x0 + 30, y + 24),
-                tit,
-                fill=(100, 116, 139),
-                font=fonte_kpi_tit,
-            )
-            draw.text(
-                (x0 + 30, y + 78),
-                val,
-                fill=(15, 23, 42),
-                font=fonte_kpi_val,
-            )
-
-        # 3. Tabela resumo por ciclo
-        y += altura_resumo + espaco_secoes
-        draw.rounded_rectangle(
-            [(margem, y), (A4_LARGURA - margem, y + altura_tabela)],
-            radius=16,
-            fill=(255, 255, 255),
-            outline=(203, 213, 225),
-            width=3,
-        )
-        draw.text(
-            (margem + 32, y + 18),
-            "RESUMO POR CICLO",
-            fill=(15, 23, 42),
-            font=fonte_tab_hdr,
-        )
-
-        y_tab = y + 66
-        col_widths = [
-            int(larg_util * 0.28),
-            int(larg_util * 0.24),
-            int(larg_util * 0.22),
-            int(larg_util * 0.26),
-        ]
-        headers = ["Ciclo", "Pacotes", "Rotas", "Média OOT (Meta 90%)"]
-
-        draw.rectangle(
-            [
-                (margem + 20, y_tab),
-                (A4_LARGURA - margem - 20, y_tab + altura_linha_tab),
-            ],
-            fill=(15, 23, 42),
-        )
-        x_cel = margem + 36
-        for h_txt, w_col in zip(headers, col_widths):
-            draw.text(
-                (x_cel, y_tab + 14),
-                h_txt,
-                fill=(255, 255, 255),
-                font=fonte_tab_hdr,
-            )
-            x_cel += w_col
-
-        for idx_r, row in df_ciclos_resumo.iterrows():
-            y_row = y_tab + (idx_r + 1) * altura_linha_tab
-            bg_row = (248, 250, 252) if idx_r % 2 == 1 else (255, 255, 255)
-            draw.rectangle(
-                [
-                    (margem + 20, y_row),
-                    (A4_LARGURA - margem - 20, y_row + altura_linha_tab),
-                ],
-                fill=bg_row,
-            )
-            draw.line(
-                [
-                    (margem + 20, y_row + altura_linha_tab),
-                    (A4_LARGURA - margem - 20, y_row + altura_linha_tab),
-                ],
-                fill=(226, 232, 240),
-                width=2,
-            )
-
-            pct_fmt = f"{int(row['Pacotes']):,}".replace(",", ".")
-            rot_fmt = f"{int(row['Rotas'])}"
-            oot_val = row["Média OOT"]
-
-            if pd.notna(oot_val):
-                oot_fmt = f"{oot_val:.1f}%"
-                cor_oot = (22, 163, 74) if oot_val >= 90.0 else (220, 38, 38)
-            else:
-                oot_fmt = "—"
-                cor_oot = (100, 116, 139)
-
-            x_cel = margem + 36
-            valores_linha = [
-                (str(row["Ciclo"]), fonte_tab_bold, (15, 23, 42)),
-                (pct_fmt, fonte_tab_cel, (30, 41, 59)),
-                (rot_fmt, fonte_tab_cel, (30, 41, 59)),
-                (oot_fmt, fonte_tab_bold, cor_oot),
-            ]
-            for idx_col, (val_txt, fnt, clr) in enumerate(valores_linha):
-                draw.text((x_cel, y_row + 14), val_txt, fill=clr, font=fnt)
-                x_cel += col_widths[idx_col]
-
-        # 4. Gráfico 1 (OOT)
-        y += altura_tabela + espaco_secoes
-        if not df_ondas_resumo.empty:
-            img_oot = _obter_imagem_grafico(
-                fig_oot,
-                CAMINHO_IMG_OOT_REF,
-                larg_util,
-                altura_graf_oot,
-                lambda: _desenhar_grafico_oot_pil(
-                    df_ondas_resumo, larg_util, altura_graf_oot, fontes_pil
-                ),
-            )
-            canvas.paste(img_oot, (margem, y))
-            y += altura_graf_oot + espaco_secoes
-
-        # 5. Gráfico 2 (Ciclos / Rotas / Pacotes)
-        img_rotas = _obter_imagem_grafico(
-            fig_rotas,
-            CAMINHO_IMG_ROTAS_REF,
-            larg_util,
-            altura_graf_rotas,
-            lambda: _desenhar_grafico_rotas_pil(
-                df_ciclos_resumo, medias_map, larg_util, altura_graf_rotas, fontes_pil
-            ),
-        )
-        canvas.paste(img_rotas, (margem, y))
-
-        buffer = io.BytesIO()
-        canvas.save(
-            buffer, format="JPEG", quality=98, subsampling=0, dpi=(300, 300)
-        )
-        return buffer.getvalue()
-
     if "oot_dados" not in st.session_state:
         st.session_state.oot_dados = {
             "CICLO CPM": {
@@ -910,9 +452,7 @@ elif st.session_state.pagina_atual == "OOT":
             ondas_dict = info["Ondas"]
             if ondas_dict:
                 cols_ondas = st.columns(min(4, len(ondas_dict)))
-                for idx_onda, (nome_onda, valor_oot) in enumerate(
-                    ondas_dict.items()
-                ):
+                for idx_onda, (nome_onda, valor_oot) in enumerate(ondas_dict.items()):
                     with cols_ondas[idx_onda % len(cols_ondas)]:
                         ondas_dict[nome_onda] = st.number_input(
                             f"{nome_onda}:",
@@ -991,7 +531,7 @@ elif st.session_state.pagina_atual == "OOT":
 
     st.divider()
 
-    # --- Gráfico 1: Performance OOT (%) por Onda ---
+    # --- Gráfico 1: Performance OOT (%) por Onda (tamanho reduzido pela metade) ---
     st.subheader("1. Performance OOT (%) por Ciclo/Onda vs. Meta (90%)")
 
     fig_oot = None
@@ -1023,7 +563,7 @@ elif st.session_state.pagina_atual == "OOT":
                 marker_color=cores_barras,
                 text=[f"{val:.1f}%" for val in df_ondas["OOT (%)"]],
                 textposition="outside",
-                textfont=dict(size=16, color="white"),
+                textfont=dict(size=11, color="white"),
                 name="Performance OOT (%)",
             )
         )
@@ -1033,7 +573,7 @@ elif st.session_state.pagina_atual == "OOT":
                 x=df_ondas["Ciclo_Onda"],
                 y=[90.0] * len(df_ondas),
                 mode="lines",
-                line=dict(color="#38bdf8", width=3, dash="dash"),
+                line=dict(color="#38bdf8", width=2, dash="dash"),
                 name="Meta OOT (90%)",
             )
         )
@@ -1041,7 +581,7 @@ elif st.session_state.pagina_atual == "OOT":
         fig_oot.update_layout(
             paper_bgcolor="black",
             plot_bgcolor="black",
-            font=dict(color="white", size=14),
+            font=dict(color="white", size=10),
             yaxis=dict(title="Performance (%)", range=[0, 118], gridcolor="#1e293b"),
             xaxis=dict(
                 title="Ciclo / Onda",
@@ -1049,7 +589,7 @@ elif st.session_state.pagina_atual == "OOT":
                 tickvals=df_ondas["Ciclo_Onda"],
                 ticktext=labels_eixo_x,
                 tickangle=-25,
-                tickfont=dict(size=13),
+                tickfont=dict(size=9),
             ),
             barmode="group",
             legend=dict(
@@ -1058,20 +598,22 @@ elif st.session_state.pagina_atual == "OOT":
                 y=1.02,
                 xanchor="right",
                 x=1,
-                font=dict(size=14),
+                font=dict(size=10),
             ),
-            margin=dict(b=110, t=70, l=70, r=40),
-            height=480,
+            margin=dict(b=60, t=40, l=45, r=25),
+            height=240,
         )
 
-        st.plotly_chart(fig_oot, use_container_width=True)
+        _, col_g1, _ = st.columns([1, 2, 1])
+        with col_g1:
+            st.plotly_chart(fig_oot, use_container_width=True, config={"toImageButtonOptions": {"scale": 2}})
     else:
         df_ondas["Ciclo_Onda"] = []
         st.info("Adicione pelo menos uma onda para exibir o gráfico de OOT.")
 
     st.divider()
 
-    # --- Gráfico 2: Quantidade de Rotas e Pacotes por Ciclo ---
+    # --- Gráfico 2: Quantidade de Rotas e Pacotes por Ciclo (tamanho reduzido pela metade) ---
     st.subheader("2. Quantidade de Rotas e Pacotes por Ciclo")
 
     limite_y_rotas = max(10, float(df_ciclos["Rotas"].max()) * 1.28)
@@ -1103,9 +645,9 @@ elif st.session_state.pagina_atual == "OOT":
                     y=rotas / 2,
                     text=f"<b>{rotulo_meta}</b>",
                     showarrow=False,
-                    font=dict(color=cor_meta, size=15),
+                    font=dict(color=cor_meta, size=10),
                     bgcolor="rgba(15, 23, 42, 0.85)",
-                    borderpad=4,
+                    borderpad=2,
                     xref="x",
                     yref="y",
                 )
@@ -1120,7 +662,7 @@ elif st.session_state.pagina_atual == "OOT":
                 marker_color="#298466",
                 text=textos_ciclos,
                 textposition="outside",
-                textfont=dict(size=16, color="white"),
+                textfont=dict(size=11, color="white"),
                 hovertemplate=(
                     "<b>%{x}</b><br>"
                     "Rotas: %{y}<br>"
@@ -1135,37 +677,18 @@ elif st.session_state.pagina_atual == "OOT":
     fig_rotas.update_layout(
         paper_bgcolor="black",
         plot_bgcolor="black",
-        font=dict(color="white", size=16),
+        font=dict(color="white", size=11),
         yaxis=dict(
             title="Quantidade de Rotas",
             range=[0, limite_y_rotas],
             gridcolor="#1e293b",
         ),
-        xaxis=dict(title="Ciclo", tickfont=dict(size=21)),
+        xaxis=dict(title="Ciclo", tickfont=dict(size=10)),
         annotations=anotacoes_meta_ciclo,
-        margin=dict(b=70, t=50, l=70, r=40),
-        height=440,
+        margin=dict(b=40, t=30, l=45, r=25),
+        height=220,
     )
 
-    st.plotly_chart(fig_rotas, use_container_width=True)
-
-    st.divider()
-
-    # --- Botão único para baixar tudo em JPG ---
-    jpg_completo = gerar_reporte_oot_jpg(
-        total_pacotes=total_pacotes,
-        total_rotas=total_rotas,
-        media_oot=media_oot,
-        df_ciclos_resumo=df_ciclos,
-        df_ondas_resumo=df_ondas,
-        medias_map=medias_por_ciclo,
-        fig_oot=fig_oot,
-        fig_rotas=fig_rotas,
-    )
-    st.download_button(
-        label="📥 Baixar Reporte Completo OOT (JPG)",
-        data=jpg_completo,
-        file_name=f"reporte_completo_oot_{date.today().strftime('%d_%m_%Y')}.jpg",
-        mime="image/jpeg",
-        use_container_width=True,
-    )
+    _, col_g2, _ = st.columns([1, 2, 1])
+    with col_g2:
+        st.plotly_chart(fig_rotas, use_container_width=True, config={"toImageButtonOptions": {"scale": 2}})
